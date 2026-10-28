@@ -159,8 +159,10 @@ void render_update(Renderer* gl, RenderList* list, iv2 screen_size) {
     RaymarchUbo uniform = {};
     uniform.groups_len = 1;
     uniform.groups[0].sphere_count = 2;
-    uniform.primitive_data[0] = v4_new(0.0, 0.0, 0.0, 0.9 + sin(list->t) * 0.1);
+    uniform.groups[0].box_count = 1;
+    uniform.primitive_data[0] = v4_new(100.0, 0.0, 0.0, 0.9 + sin(list->t) * 0.1);
     uniform.primitive_data[1] = v4_new(-1.0 + sin(list->t * 0.5) * 3.0, 0.0, 0.0, 1.1 - sin(list->t) * 0.1);
+    uniform.primitive_data[2] = v4_new(0.0, 0.0, 0.0, 0.5 + sin(list->t) * 0.5);
 
 	glBindBufferBase(GL_UNIFORM_BUFFER, 1, gl->raymarch_ubo);
     glBindBuffer(GL_UNIFORM_BUFFER, gl->raymarch_ubo);

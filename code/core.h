@@ -250,7 +250,9 @@ typedef struct {
 	};
 } iv3;
 
+v2 v2_new(f32 x, f32 y);
 v2 v2_from_iv2(iv2 v);
+v3 v3_new(f32 x, f32 y, f32 z);
 v4 v4_new(f32 x, f32 y, f32 z, f32 w);
 
 // /////////////////////////////////////////////////////////
@@ -501,6 +503,14 @@ void log_rebind_sink_layers(u64 sinks, u64 layers) {
 }
 
 // MATH
+ 
+v2 v2_new(f32 x, f32 y) {
+    return (v2){{ .x = x, .y = y }};
+}
+
+v3 v3_new(f32 x, f32 y, f32 z) {
+    return (v3){{ .x = x, .y = y, .z = z }};
+}
 
 v2 v2_from_iv2(iv2 v) {
     return (v2){{ .x = v.x, .y = v.y }};
@@ -537,7 +547,7 @@ void window_init(Window* window, ProgramEntryContext entry_context, Buffer* scra
 #if PLATFORM == PLATFORM_WEB
     //window->window = SDL_CreateWindow("Emscripten", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 640, 640, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
     SDL_Init(SDL_INIT_VIDEO);
-    window->window = SDL_CreateWindow("Emscripten", 640, 640, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
+    window->window = SDL_CreateWindow("Emscripten", 360, 360, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
     ASSERT(window->window != NULL, "Could not create SDL window.");
     set_SDL_Attribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
     set_SDL_Attribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);

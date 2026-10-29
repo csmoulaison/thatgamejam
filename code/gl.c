@@ -1,24 +1,30 @@
 // NOTE: must match screen_size in sdf.frag:main()
-#define RENDER_W 480
-#define RENDER_H 480
+#define RENDER_W 360
+#define RENDER_H 360
 
 // NOTE: must match ubo array sizes in sdf.frag
-#define MAX_GROUPS         64
-#define MAX_PRIMITIVE_DATA 512
+#define MAX_BOXES 128
 
 // NOTE: must match sdf.frag structures
 typedef struct {
-    i32 sphere_count;
-    i32 box_count;
-    i32 pad[2];
-} PrimitiveGroup;
+    v3  pos;
+    f32 size;
+    f32 pitch;
+    f32 yaw;
+    f32 radius;
+    f32 glow;
+    v2  color;
+    i32 group;
+    i32 pad;
+} RaymarchBox;
 
 // NOTE: this too
 typedef struct {
-    i32            groups_len;
-    i32            pad[3];
-    PrimitiveGroup groups[MAX_GROUPS];
-    v4             primitive_data[MAX_PRIMITIVE_DATA];
+    f32         t;
+    u32         pad1[3];
+    RaymarchBox boxes[MAX_BOXES];
+    i32         boxes_len;
+    i32         pad2[3];
 } RaymarchUbo;
 
 typedef struct {
@@ -142,6 +148,20 @@ void render_init(Renderer* gl) {
     glBindBuffer(GL_UNIFORM_BUFFER, 0);
 }
 
+void add_box(RaymarchUbo* ubo, v3 pos, float size) {
+    ubo->boxes[ubo->boxes_len] = (RaymarchBox) {
+        .pos    = pos,
+        .size   = 0.52 + size * 0.0,
+        .pitch  = 0.0,
+        .yaw    = 0.0,
+        .radius = 0.10 + 0.0 * size,
+        .glow   = 0.0,
+        .color  = v2_new(1.0, 1.0),
+        .group  = 0
+    };
+    ubo->boxes_len++;
+}
+
 void render_update(Renderer* gl, RenderList* list, iv2 screen_size) {
     glViewport(0, 0, screen_size.x, screen_size.y);
     glClearColor(0.0, 0.0, 0.0, 1.0);
@@ -156,17 +176,17 @@ void render_update(Renderer* gl, RenderList* list, iv2 screen_size) {
     glBindVertexArray(gl->quad_vao);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, gl->quad_ebo);
 
-    RaymarchUbo uniform = {};
-    uniform.groups_len = 1;
-    uniform.groups[0].sphere_count = 2;
-    uniform.groups[0].box_count = 1;
-    uniform.primitive_data[0] = v4_new(100.0, 0.0, 0.0, 0.9 + sin(list->t) * 0.1);
-    uniform.primitive_data[1] = v4_new(-1.0 + sin(list->t * 0.5) * 3.0, 0.0, 0.0, 1.1 - sin(list->t) * 0.1);
-    uniform.primitive_data[2] = v4_new(0.0, 0.0, 0.0, 0.5 + sin(list->t) * 0.5);
+    RaymarchUbo ubo = {};
+    ubo.t = list->t;
+    for(i32 x = 0; x < 6; x++) {
+        for(i32 z = 0; z < 6; z++) {
+            add_box(&ubo, v3_new(-3.0 + x, 0.0, -3.0 + z), 0.5 + sin(list->t + (x * 8 + z) * 0.05) * 0.5);
+        }
+    }
 
 	glBindBufferBase(GL_UNIFORM_BUFFER, 1, gl->raymarch_ubo);
     glBindBuffer(GL_UNIFORM_BUFFER, gl->raymarch_ubo);
-    glBufferData(GL_UNIFORM_BUFFER, sizeof(RaymarchUbo), &uniform, GL_DYNAMIC_DRAW);
+    glBufferData(GL_UNIFORM_BUFFER, sizeof(RaymarchUbo), &ubo, GL_DYNAMIC_DRAW);
     glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
 
     // Text
@@ -184,6 +204,7 @@ void render_update(Renderer* gl, RenderList* list, iv2 screen_size) {
         view_buffer_y = (screen_size.y - screen_size.x) / 2;
     }
 	glViewport(view_buffer_x, view_buffer_y, view_length, view_length);
+	//glViewport(0, 0, screen_size.x, screen_size.y);
 
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 	glUseProgram(gl->screen_program);

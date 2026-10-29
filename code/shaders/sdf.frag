@@ -4,33 +4,108 @@
 // For loops for each primitive type create branches, which
 // seems needlessly costly.
 // 
-// Instead, we will
+// Instead, we will draw the same, static count of objects
+// every frame. Unused objects are pushed far away.
+//
+// For groups, each primitive will have a group id, which
+// has a min stored separately in an array indexed by id.
+//
+// I think it will make sense to do all the visualizing
+// of humans manually in the shaders. Building it up out of
+// shapes on the CPU side is strictly a waste of memory.
+//
+// Additionally, many aspects of box shapes, for instance,
+// will have all the same attributes aside from pos, so
+// there will be a lookup table for shared attribute sets.
 
 precision highp float; 
 
 in vec2 frag_pos;
 out vec4 frag_color;
 
-struct PrimitiveGroup {
-    int sphere_count;
-    int box_count;
-    int pad1;
-    int pad2;
+const int MAX_BOXES    = 128;
+const int AA_BOUNDS_X  = 16;
+const int AA_BOUNDS_Y  = 8;
+const int AA_BOUNDS_Z  = 16;
+const int MAX_AA_BOXES = AA_BOUNDS_X * AA_BOUNDS_Y * AA_BOUNDS_Z;
+
+struct Box {
+    // x, y, z, size
+    vec4 pos_size;
+    vec4 pitch_yaw_radius_glow;
+    vec2 color;
+    int  group;
 };
 
-// TODO: I think we will need to have a more compressed
-// format for static objects, including floor tiles. We
-// can have a header here which lists how many tiles are
-// on each y value (up to some limit) and then 
 layout(std140) uniform Uniform {
-    ivec4          groups_len;
-    PrimitiveGroup groups[64];
-    vec4           primitive_data[256];
+    float t;
+    Box   boxes[MAX_BOXES];
+    int   boxes_len;
+    // 1 bit per box: on or off
+    //uvec4 static_aa_box_data[MAX_AA_BOXES / 128];
 };
 
 float smin(float a, float b, float k) {
     float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
     return mix(b, a, h) - k * h * (1.0 - h);
+}
+
+vec3 hash(vec3 p) {                      
+	p = vec3( dot(p,vec3(127.1,311.7, 74.7)),
+			  dot(p,vec3(269.5,183.3,246.1)),
+			  dot(p,vec3(113.5,271.9,124.6)));
+	return -1.0 + 2.0*fract(sin(p)*43758.5453123);
+}
+
+float noise( in vec3 x ) {
+    // grid
+    vec3 i = floor(x);
+    vec3 f = fract(x);
+    
+    // quintic interpolant
+    vec3 u = f*f*f*(f*(f*6.0-15.0)+10.0);
+    
+    // gradients
+    vec3 ga = hash( i+vec3(0.0,0.0,0.0) );
+    vec3 gb = hash( i+vec3(1.0,0.0,0.0) );
+    vec3 gc = hash( i+vec3(0.0,1.0,0.0) );
+    vec3 gd = hash( i+vec3(1.0,1.0,0.0) );
+    vec3 ge = hash( i+vec3(0.0,0.0,1.0) );
+    vec3 gf = hash( i+vec3(1.0,0.0,1.0) );
+    vec3 gg = hash( i+vec3(0.0,1.0,1.0) );
+    vec3 gh = hash( i+vec3(1.0,1.0,1.0) );
+    
+    // projections
+    float va = dot( ga, f-vec3(0.0,0.0,0.0) );
+    float vb = dot( gb, f-vec3(1.0,0.0,0.0) );
+    float vc = dot( gc, f-vec3(0.0,1.0,0.0) );
+    float vd = dot( gd, f-vec3(1.0,1.0,0.0) );
+    float ve = dot( ge, f-vec3(0.0,0.0,1.0) );
+    float vf = dot( gf, f-vec3(1.0,0.0,1.0) );
+    float vg = dot( gg, f-vec3(0.0,1.0,1.0) );
+    float vh = dot( gh, f-vec3(1.0,1.0,1.0) );
+	
+    // interpolation
+    return va + 
+           u.x*(vb-va) + 
+           u.y*(vc-va) + 
+           u.z*(ve-va) + 
+           u.x*u.y*(va-vb-vc+vd) + 
+           u.y*u.z*(va-vc-ve+vg) + 
+           u.z*u.x*(va-vb-ve+vf) + 
+           u.x*u.y*u.z*(-va+vb+vc-vd+ve-vf-vg+vh);
+}
+
+float sd_plane(vec3 p) {
+    vec3 dp = p;
+    dp.y = t * 1.0;
+    float displacement = noise(dp * 0.4) * 0.5;
+    dp.y += 100.0;
+    displacement += noise(dp * 1.6) * 0.05;
+    dp.y += 100.0;
+    displacement += noise(dp * 3.2) * 0.005;
+    float plane = p.y - displacement;
+    return plane * 0.75; 
 }
 
 float sd_box(vec3 p, vec3 b, float r) {
@@ -42,50 +117,100 @@ float sd_sphere(vec3 p, float r) {
     return length(p) - r;
 }
 
-float sd_world(in vec3 pos) {
-    // VSIZE = how many vec4 primitive data elements needed.
-    const int SPHERE_VSIZE = 1; 
-    const int BOX_VSIZE    = 1; 
+// vec4: r, g, b, distance
+vec4 min_map(vec4 a, vec4 b) {
+    return (a.w < b.w) ? a : b;
+}
 
-    float total_min = 100000.0;
-    int prim_index = 0;
-    for(int gi = 0; gi < groups_len.x; gi++) {
-        PrimitiveGroup group = groups[gi];
-        float gmin = 100000.0;
-        for(int si = 0; si < group.sphere_count; si++) {
-            vec4 primitive = primitive_data[prim_index];
-            gmin = smin(gmin, sd_sphere(pos-primitive.xyz, primitive.w), 0.5);
-            prim_index += SPHERE_VSIZE;
-        }
-        for(int bi = 0; bi < group.box_count; bi++) {
-            vec4 primitive = primitive_data[prim_index];
-            gmin = smin(gmin, sd_box(pos-primitive.xyz, vec3(1.0), primitive.w), 0.5);
-            prim_index += SPHERE_VSIZE;
-        }
-        total_min = min(total_min, gmin);
+vec4 smin_map(vec4 a, vec4 b, float k) {
+    k *= 1.0;
+    float h = max(k - abs(a.w - b.w), 0.0) / k;
+    float m = h * h * h * 0.5;
+    float s = m * k * (1.0 / 3.0);
+    return (a.w < b.w)
+        ? vec4(mix(a.xyz, b.xyz, m), a.w - s) 
+        : vec4(mix(b.xyz, a.xyz, m), b.w - s);
+}
+
+vec4 map(in vec3 pos) {
+    vec4 res = vec4(1.0, 1.0, 1.0, 1000000.0);
+    vec4 plane = vec4(0.22, 0.22, 0.22, sd_plane(pos-vec3(0.0, -0.2, 0.0)));
+    for(int i = 0; i < boxes_len; i++) {
+        Box box      = boxes[i];
+        vec3 box_pos = box.pos_size.xyz;
+        float size   = box.pos_size.w;
+        float radius = box.pitch_yaw_radius_glow.z;
+        res          = min_map(
+            res, 
+            vec4(0.8, 0.8, 0.8, sd_box(pos-box_pos, vec3(size), radius))
+        );
     }
-    return total_min;
+    res = smin_map(plane, res, 0.1);
+    return res;
+}
+
+// https://iquilezles.org/articles/nvscene2008/rwwtt.pdf
+float calc_ao(vec3 pos, vec3 nor) {
+	float occ = 0.0;
+    float sca = 1.0;
+    for(int i=0; i<5; i++) {
+        float h = 0.01 + 0.12*float(i)/4.0;
+        float d = map(pos + h*nor).w;
+        occ += (h-d)*sca;
+        sca *= 0.95;
+        if( occ>0.35 ) break;
+    }
+    return clamp( 1.0 - 3.0*occ, 0.0, 1.0 ) * (0.5+0.5*nor.y);
+}
+
+vec3 calc_normal(in vec3 p) {
+    const float h = 0.0001;
+    vec3 n = vec3(0.0);
+    for(int i=0; i<4; i++) {
+        vec3 e = 0.5773*(2.0*vec3((((i+3)>>1)&1),((i>>1)&1),(i&1))-1.0);
+        n += e*map(p+e*h).w;
+    }
+    return normalize(n);
 }
 
 vec3 march(in vec3 ro, in vec3 rd) {
-    const int MAX_ITERATIONS = 64;
-    const float MIN_DISTANCE = 0.001;
+    const int MAX_ITERATIONS = 32;
+    const float MIN_DISTANCE = 0.01;
     const float MAX_DISTANCE = 1000.0;
 
     float distance_marched = 0.0;
+    vec4 res = vec4(0.0);
     for(int i = 0; i < MAX_ITERATIONS; i++) {
         vec3 pos = ro + distance_marched * rd;
-        float closest_distance = sd_world(pos);
-        if(closest_distance < MIN_DISTANCE) {
+        res = map(pos);
+        if(res.w < MIN_DISTANCE) {
             break;
         }
         if(distance_marched > MAX_DISTANCE) {
-            break;
+            return vec3(0.8);
         }
-        distance_marched += closest_distance;
+        distance_marched += res.w;
     }
 
-    return (vec3(1.1) - vec3(distance_marched * 0.2)) * vec3(0.7, 0.8, 1.0);
+    // lighting
+    const vec3 light_pos = vec3(10.0, 50.0, 10.0);
+    const vec3 light_color = vec3(0.9, 0.9, 0.9);
+    const vec3 ambient = vec3(0.0, 0.0, 0.0);
+    const float spec_strength = 0.1;
+
+    vec3 pos = ro + rd * distance_marched;
+    vec3 normal = calc_normal(pos);
+    vec3 light_dir = normalize(light_pos - pos);
+
+    vec3 diffuse = vec3(max(dot(normal, light_dir), 0.0) * res.rgb);
+    diffuse *= light_color;
+    vec3 reflect_dir = reflect(-light_dir, normal);
+    float spec = pow(max(dot(light_dir, reflect_dir), 0.0), 32.0);
+    vec3 specular = spec_strength * spec * light_color;
+
+    vec3 light = ambient + diffuse + specular;
+    light *= calc_ao(pos, normal);
+    return light;
 }
 
 // Taken from https://www.shadertoy.com/view/Xds3zN
@@ -98,18 +223,19 @@ mat3 set_camera( in vec3 ro, in vec3 rt, float cr ) {
 }
 
 void main() {
-    const vec2 screen_size = vec2(480.0, 480.0);
+    const vec2 screen_size   = vec2(360.0, 360.0);
+    const float cam_distance = 10.0;
 
     // cam
-    vec3 ro = vec3(2.5, 2.5, 2.5);
-    vec3 rt = vec3(ro.x - 2.5, 0.0, ro.z - 2.5);
+    vec3 ro = vec3(cam_distance, cam_distance, cam_distance);
+    vec3 rt = vec3(ro.x - cam_distance, 0.0, ro.z - cam_distance);
     mat3 cm = set_camera(ro, rt, 0.0);
     // if doing AA, we do a for loop here and add offsets to uv
     vec2 uv = (gl_FragCoord.xy * 2.0 - screen_size.xy) / screen_size.y;
-    const float fl = 2.5; // focal length
+    const float fl = 5.0; // focal length
     vec3 rd = cm * normalize(vec3(uv, fl));
 
     vec3 shaded_color = march(ro, rd);
-    shaded_color = pow(shaded_color, vec3(0.4545) );
+    shaded_color = pow(shaded_color, vec3(0.4545)); // gamma
     frag_color = vec4(shaded_color, 1.0);
 }

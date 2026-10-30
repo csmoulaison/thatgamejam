@@ -64,7 +64,7 @@ Context* context_init(ProgramEntryContext entry_context) {
 }
 
 ContextLoopResult context_loop(Context* context) {
-    window_pump_all_events(&context->window, context->platform.events, &context->platform.events_len, &context->scratch_buffer);
+    window_pump_all_events(&context->window, &context->platform.events, &context->platform.events_len, &context->scratch_buffer);
     if(context->window.exit_requested == true) {
         return CONTEXT_LOOP_EXIT;
     }

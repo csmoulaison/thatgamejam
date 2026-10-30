@@ -3,7 +3,11 @@
 #define RENDER_H 360
 
 // NOTE: must match ubo array sizes in sdf.frag
-#define MAX_BOXES 128
+#define MAX_BOXES     8
+#define GRID_BOUNDS_X 16
+#define GRID_BOUNDS_Y 8
+#define GRID_BOUNDS_Z 16
+#define VOXEL_COUNT   (GRID_BOUNDS_X * GRID_BOUNDS_Y * GRID_BOUNDS_Z)
 
 // NOTE: must match sdf.frag structures
 typedef struct {
@@ -20,11 +24,14 @@ typedef struct {
 
 // NOTE: this too
 typedef struct {
+    v2          cam_position;
+    //u32         pad1[2];
     f32         t;
-    u32         pad1[3];
+    u32         pad2[3];
     RaymarchBox boxes[MAX_BOXES];
     i32         boxes_len;
-    i32         pad2[3];
+    i32         pad3[3];
+    u32         voxels[VOXEL_COUNT / 32];
 } RaymarchUbo;
 
 typedef struct {
@@ -144,7 +151,7 @@ void render_init(Renderer* gl) {
     
     glGenBuffers(1, &gl->raymarch_ubo);
     glBindBuffer(GL_UNIFORM_BUFFER, gl->raymarch_ubo);
-    glBufferData(GL_UNIFORM_BUFFER, sizeof(gl->raymarch_ubo), NULL, GL_DYNAMIC_DRAW);
+    glBufferData(GL_UNIFORM_BUFFER, sizeof(RaymarchUbo), NULL, GL_DYNAMIC_DRAW);
     glBindBuffer(GL_UNIFORM_BUFFER, 0);
 }
 
@@ -162,9 +169,15 @@ void add_box(RaymarchUbo* ubo, v3 pos, float size) {
     ubo->boxes_len++;
 }
 
+void add_voxel(RaymarchUbo* ubo, iv3 pos) {
+	//u32 i = (pos.x * GRID_BOUNDS_X * GRID_BOUNDS_Y) + (pos.y * GRID_BOUNDS_Y) + pos.z;
+    i32 i = pos.x + GRID_BOUNDS_X * (pos.y + GRID_BOUNDS_Y * pos.z);
+    ubo->voxels[i >> 5] |= 1u << (i & 31);
+}
+
 void render_update(Renderer* gl, RenderList* list, iv2 screen_size) {
     glViewport(0, 0, screen_size.x, screen_size.y);
-    glClearColor(0.0, 0.0, 0.0, 1.0);
+    glClearColor(0.8, 0.8, 0.8, 1.0);
     glClear(GL_COLOR_BUFFER_BIT);
 
     // Set framebuffer
@@ -176,17 +189,22 @@ void render_update(Renderer* gl, RenderList* list, iv2 screen_size) {
     glBindVertexArray(gl->quad_vao);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, gl->quad_ebo);
 
-    RaymarchUbo ubo = {};
-    ubo.t = list->t;
-    for(i32 x = 0; x < 6; x++) {
-        for(i32 z = 0; z < 6; z++) {
-            add_box(&ubo, v3_new(-3.0 + x, 0.0, -3.0 + z), 0.5 + sin(list->t + (x * 8 + z) * 0.05) * 0.5);
+    RaymarchUbo* ubo = &list->raymarch;
+    ubo->t = list->t;
+    for(i32 x = 0; x < 8; x++) {
+        for(i32 z = 0; z < 8; z++) {
+            //add_box(&ubo, v3_new(-3.0 + x, 0.0, -3.0 + z), 0.5 + sin(list->t + (x * 8 + z) * 0.05) * 0.5);
+            add_voxel(ubo, iv3_new(x, 0, z));
         }
     }
+    add_voxel(ubo, iv3_new(2, 1, 2));
+    add_voxel(ubo, iv3_new(2, 1, 3));
+    add_voxel(ubo, iv3_new(2, 1, 4));
+    add_voxel(ubo, iv3_new(3, 1, 4));
 
 	glBindBufferBase(GL_UNIFORM_BUFFER, 1, gl->raymarch_ubo);
     glBindBuffer(GL_UNIFORM_BUFFER, gl->raymarch_ubo);
-    glBufferData(GL_UNIFORM_BUFFER, sizeof(RaymarchUbo), &ubo, GL_DYNAMIC_DRAW);
+    glBufferData(GL_UNIFORM_BUFFER, sizeof(RaymarchUbo), ubo, GL_DYNAMIC_DRAW);
     glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
 
     // Text

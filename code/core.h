@@ -81,6 +81,7 @@ typedef FILE*  FileHandle;
 #endif
 
 #define buffer_bump_type(pointer_to_buffer, type) (type*)buffer_bump(pointer_to_buffer, sizeof(type))
+#define buffer_bump_type_data(pointer_to_buffer, bytes, type) (type*)buffer_bump_data(pointer_to_buffer, (u8*)bytes, sizeof(type))
 #define buffer_bump_array(pointer_to_buffer, type, len) (type*)buffer_bump(pointer_to_buffer, sizeof(type) * len)
 
 // Memory buffer with bounds checking and a tracked head for
@@ -250,10 +251,11 @@ typedef struct {
 	};
 } iv3;
 
-v2 v2_new(f32 x, f32 y);
-v2 v2_from_iv2(iv2 v);
-v3 v3_new(f32 x, f32 y, f32 z);
-v4 v4_new(f32 x, f32 y, f32 z, f32 w);
+v2  v2_new(f32 x, f32 y);
+v2  v2_from_iv2(iv2 v);
+v3  v3_new(f32 x, f32 y, f32 z);
+v4  v4_new(f32 x, f32 y, f32 z, f32 w);
+iv3 iv3_new(i32 x, i32 y, i32 z);
 
 // /////////////////////////////////////////////////////////
 // Platform Windows and Event Handling
@@ -272,6 +274,10 @@ typedef struct {
 
 typedef enum {
     KEYCODE_NONE,
+    KEYCODE_W,
+    KEYCODE_A,
+    KEYCODE_S,
+    KEYCODE_D,
     KEYCODE_ESCAPE,
     KEYCODE_COUNT
 } Keycode;
@@ -304,7 +310,7 @@ typedef struct {
 } Window;
 
 void window_init(Window* window, ProgramEntryContext entry_context, Buffer* scratch);
-void window_pump_all_events(Window* window, WindowEvent* events, i32* events_len, Buffer* scratch);
+void window_pump_all_events(Window* window, WindowEvent** events, i32* events_len, Buffer* scratch);
 void window_swap_buffers(Window* window);
 
 // /////////////////////////////////////////////////////////
@@ -383,6 +389,12 @@ Buffer buffer_string(const char* string) {
 u8* buffer_bump(Buffer* buffer, usize size) {
     u8* ptr = &buffer->bytes[buffer->head];
     buffer->head += size;
+    return ptr;
+}
+
+u8* buffer_bump_data(Buffer* buffer, u8* bytes, usize size) {
+    u8* ptr = buffer_bump(buffer, size);
+    buffer_write(buffer, buffer->head - size, bytes, size);
     return ptr;
 }
 
@@ -520,6 +532,10 @@ v4 v4_new(f32 x, f32 y, f32 z, f32 w) {
     return (v4){{ .x = x, .y = y, .z = z, .w = w }};
 }
 
+iv3 iv3_new(i32 x, i32 y, i32 z) {
+    return (iv3){{ .x = x, .y = y, .z = z }};
+}
+
 // PROFILING AND TIME
 
 u64 time_nanoseconds() {
@@ -543,9 +559,9 @@ _set_SDL_Attribute(SDL_GLAttr attr, i32 value, const char *attrName)
 #endif
 
 void window_init(Window* window, ProgramEntryContext entry_context, Buffer* scratch) {
-    // TODO(now): maybe just SDL for all platforms?
+    // TODO: maybe just SDL for all platforms?
 #if PLATFORM == PLATFORM_WEB
-    //window->window = SDL_CreateWindow("Emscripten", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 640, 640, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
+    //window->window = SDL_CreateWindow("Emscripten", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 360, 360, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
     SDL_Init(SDL_INIT_VIDEO);
     window->window = SDL_CreateWindow("Emscripten", 360, 360, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
     ASSERT(window->window != NULL, "Could not create SDL window.");
@@ -559,9 +575,9 @@ void window_init(Window* window, ProgramEntryContext entry_context, Buffer* scra
 #endif
 }
 
-void window_pump_all_events(Window* window, WindowEvent* events, i32* events_len, Buffer* scratch) {
+void window_pump_all_events(Window* window, WindowEvent** events, i32* events_len, Buffer* scratch) {
 #if PLATFORM == PLATFORM_WEB
-    events = (WindowEvent*)&scratch->bytes[scratch->head];
+    *events = (WindowEvent*)&scratch->bytes[scratch->head];
     *events_len = 0;
     SDL_Event event;
     while(SDL_PollEvent(&event)) {
@@ -573,15 +589,23 @@ void window_pump_all_events(Window* window, WindowEvent* events, i32* events_len
             case SDL_EVENT_KEY_DOWN: {
                 win_event.type = WINDOW_KEY_DOWN;
                 switch(event.key.scancode) {
-                    case SDL_SCANCODE_ESCAPE: win_event.keycode = KEYCODE_ESCAPE; break;
-                    default: win_event.type = WINDOW_NO_EVENT; break;
+                    case SDL_SCANCODE_W:      { win_event.keycode = KEYCODE_W; break; }
+                    case SDL_SCANCODE_A:      { win_event.keycode = KEYCODE_A; break; }
+                    case SDL_SCANCODE_S:      { win_event.keycode = KEYCODE_S; break; }
+                    case SDL_SCANCODE_D:      { win_event.keycode = KEYCODE_D; break; }
+                    case SDL_SCANCODE_ESCAPE: { win_event.keycode = KEYCODE_ESCAPE; break; }
+                    default: { win_event.type = WINDOW_NO_EVENT; break; }
                 };
             } break;
             case SDL_EVENT_KEY_UP: {
                 win_event.type = WINDOW_KEY_UP;
                 switch(event.key.scancode) {
-                    case SDL_SCANCODE_ESCAPE: win_event.keycode = KEYCODE_ESCAPE; break;
-                    default: win_event.type = WINDOW_NO_EVENT; break;
+                    case SDL_SCANCODE_W:      { win_event.keycode = KEYCODE_W; break; }
+                    case SDL_SCANCODE_A:      { win_event.keycode = KEYCODE_A; break; }
+                    case SDL_SCANCODE_S:      { win_event.keycode = KEYCODE_S; break; }
+                    case SDL_SCANCODE_D:      { win_event.keycode = KEYCODE_D; break; }
+                    case SDL_SCANCODE_ESCAPE: { win_event.keycode = KEYCODE_ESCAPE; break; }
+                    default: { win_event.type = WINDOW_NO_EVENT; break; }
                 };
             } break;
             case SDL_EVENT_WINDOW_FOCUS_LOST: 
@@ -597,8 +621,8 @@ void window_pump_all_events(Window* window, WindowEvent* events, i32* events_len
             default: break;
         }
         if(win_event.type != WINDOW_NO_EVENT) {
-            //buffer_bump_type(scratch, WindowEvent);
-            //*events_len += 1;
+            buffer_bump_type_data(scratch, &win_event, WindowEvent);
+            *events_len += 1;
         }
     }
     SDL_GetWindowSize(window->window, &window->size_pixels.x, &window->size_pixels.y);

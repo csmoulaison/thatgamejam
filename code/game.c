@@ -52,7 +52,6 @@ GAME_UPDATE(game_update) {
     game->cam_position = v2_new(
         game->cam_position.x + input_dir.x * speed, 
         game->cam_position.y + input_dir.y * speed);
-    printf("cam %f %f\n", game->cam_position.x, game->cam_position.y);
 
     // Render
     RenderList list = {};

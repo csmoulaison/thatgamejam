@@ -22,6 +22,36 @@ typedef struct {
     i32 pad;
 } RaymarchBox;
 
+// TODO(now): Switch to hexagons (hexagons?) for spaces, and
+// pack in 4 bits rather than 1, that way you can encode a
+// height. When drawing, it's now just 1 shape per 2D slot.
+// 
+// Now we don't encode a 3d grid, it's a 2d hex grid.
+//
+// When drawing, we can still slice it if we want or color
+// it based on height or whatever.
+//
+// TODO: On design - Starts out about supplying resources to
+// humans. Then it's about packing people together. Then
+// it's about putting like people together. Then conduits
+// allow for resource distribution while also diffusing
+// culture (r,g,b). More saturated people are more fulfilled
+// but in a conduit world, saturation leads to agitation, or
+// just diffusion, which is bad for them. You then get tools
+// for spreading a certain color purposefully.
+//
+// Choose an action in cycles of 4 (8?). Hexagons have 6
+// sides, so the sequencing isn't perfect. Interstiatial
+// human levels are in 3/4 time music, a different beat from
+// the machines.
+//
+// Humans choose a random direction to walk in from the six
+// options every so often. One could imagine that they're
+// biased to move away from unlikes and toward likes, and
+// needing to move away from unlikes lowers their score.
+//
+// 
+
 // NOTE: this too
 typedef struct {
     v2          cam_position;

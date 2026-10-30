@@ -2,6 +2,8 @@
 
 precision highp float; 
 
+// TODO(now): soft shadows
+
 in vec2 frag_pos;
 out vec4 frag_color;
 
@@ -190,9 +192,20 @@ float sd_voxels(vec3 p) {
     return d;
 }
 
+float sd_hex_prism(vec3 p, vec2 h) {
+    const vec3 k = vec3(-0.8660254, 0.5, 0.57735);
+    p = abs(p);
+    p.xy -= 2.0*min(dot(k.xy, p.xy), 0.0)*k.xy;
+    vec2 d = vec2(
+         length(p.xy-vec2(clamp(p.x,-k.z*h.x,k.z*h.x), h.x))*sign(p.y-h.x),
+         p.z-h.y );
+    return min(max(d.x,d.y),0.0) + length(max(d,0.0));
+}
+
 float sd_boxes(vec3 p) {
     vec3 half_size = vec3(GRID_SIZE) * 0.5;
     float d_bounds = sd_box(p - half_size, half_size, 0.0);
+    //float d_bounds = sd_hex_prism(p - half_size, vec2(1.5));
     if(d_bounds > 0.5) {
         return d_bounds;
     }
@@ -263,8 +276,8 @@ vec4 map(in vec3 pos) {
     
     res.w = smax(res.w, -sd_tube_grid(pos, 0.100, noise_normal), noise_normal * 0.10);
 
-    vec4 plane = vec4(0.2, 0.20, 0.2, sd_plane(pos-vec3(0.0, 0.25, 0.0)));
-    res = smin_map(plane, res, 0.5);
+    vec4 plane = vec4(0.2, 0.2, 0.2, sd_plane(pos-vec3(0.0, 0.25, 0.0)));
+    res = smin_map(plane, res, 0.15);
     //res = min_map(plane, res);
     //res.w = min(res.w, sd_frame_grid(pos, t, 0.025));
     //res = smin_map(res, vec4(0.2, 0.0, 0.0, sd_sphere(pos-vec3(4.0, 0.0, 4.0), 4.0)), 0.1);

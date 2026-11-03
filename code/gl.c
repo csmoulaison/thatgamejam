@@ -1,13 +1,9 @@
 // NOTE: must match screen_size in sdf.frag:main()
-#define RENDER_W 360
-#define RENDER_H 360
+#define RENDER_W 240
+#define RENDER_H 240
 
 // NOTE: must match ubo array sizes in sdf.frag
-#define MAX_BOXES     8
-#define GRID_BOUNDS_X 16
-#define GRID_BOUNDS_Y 8
-#define GRID_BOUNDS_Z 16
-#define VOXEL_COUNT   (GRID_BOUNDS_X * GRID_BOUNDS_Y * GRID_BOUNDS_Z)
+#define MAX_HEXES     128
 
 // NOTE: must match sdf.frag structures
 typedef struct {
@@ -22,46 +18,30 @@ typedef struct {
     i32 pad;
 } RaymarchBox;
 
-// TODO(now): Switch to hexagons (hexagons?) for spaces, and
-// pack in 4 bits rather than 1, that way you can encode a
-// height. When drawing, it's now just 1 shape per 2D slot.
-// 
-// Now we don't encode a 3d grid, it's a 2d hex grid.
-//
-// When drawing, we can still slice it if we want or color
-// it based on height or whatever.
-//
-// TODO: On design - Starts out about supplying resources to
-// humans. Then it's about packing people together. Then
-// it's about putting like people together. Then conduits
-// allow for resource distribution while also diffusing
-// culture (r,g,b). More saturated people are more fulfilled
-// but in a conduit world, saturation leads to agitation, or
-// just diffusion, which is bad for them. You then get tools
-// for spreading a certain color purposefully.
-//
-// Choose an action in cycles of 4 (8?). Hexagons have 6
-// sides, so the sequencing isn't perfect. Interstiatial
-// human levels are in 3/4 time music, a different beat from
-// the machines.
-//
-// Humans choose a random direction to walk in from the six
-// options every so often. One could imagine that they're
-// biased to move away from unlikes and toward likes, and
-// needing to move away from unlikes lowers their score.
-//
-// 
+typedef struct {
+    v2  pos;
+    f32 height;
+    u32 _pad;
+    v4  color;
+} StaticHex;
 
 // NOTE: this too
 typedef struct {
-    v2          cam_position;
-    //u32         pad1[2];
-    f32         t;
-    u32         pad2[3];
-    RaymarchBox boxes[MAX_BOXES];
-    i32         boxes_len;
-    i32         pad3[3];
-    u32         voxels[VOXEL_COUNT / 32];
+    f32       t;
+    f32       focal_length;
+    u32       _pada[2];
+    v3        cam_origin;
+    u32       _padb;
+    v3        cam_target;
+    u32       _padc;
+    StaticHex static_hexes[MAX_HEXES];
+    i32       static_hexes_len;
+    u32       _padd[3];
+
+    //RaymarchBox boxes[MAX_BOXES];
+    //i32         boxes_len;
+    //i32         pad3[3];
+    //u32         voxels[VOXEL_COUNT / 32];
 } RaymarchUbo;
 
 typedef struct {
@@ -185,6 +165,8 @@ void render_init(Renderer* gl) {
     glBindBuffer(GL_UNIFORM_BUFFER, 0);
 }
 
+#if 0
+
 void add_box(RaymarchUbo* ubo, v3 pos, float size) {
     ubo->boxes[ubo->boxes_len] = (RaymarchBox) {
         .pos    = pos,
@@ -205,6 +187,14 @@ void add_voxel(RaymarchUbo* ubo, iv3 pos) {
     ubo->voxels[i >> 5] |= 1u << (i & 31);
 }
 
+#endif
+
+void render_draw_hex(RenderList* list, v2 pos, f32 height, v4 color) {
+    RaymarchUbo* ubo = &list->raymarch;
+    ubo->static_hexes[ubo->static_hexes_len] = (StaticHex){ .pos = pos, .height = height, .color = color};
+    ubo->static_hexes_len++;
+}
+
 void render_update(Renderer* gl, RenderList* list, iv2 screen_size) {
     glViewport(0, 0, screen_size.x, screen_size.y);
     glClearColor(0.8, 0.8, 0.8, 1.0);
@@ -221,16 +211,20 @@ void render_update(Renderer* gl, RenderList* list, iv2 screen_size) {
 
     RaymarchUbo* ubo = &list->raymarch;
     ubo->t = list->t;
-    for(i32 x = 0; x < 8; x++) {
-        for(i32 z = 0; z < 8; z++) {
+    for(i32 x = 0; x < 6; x++) {
+        for(i32 z = 0; z < 6; z++) {
             //add_box(&ubo, v3_new(-3.0 + x, 0.0, -3.0 + z), 0.5 + sin(list->t + (x * 8 + z) * 0.05) * 0.5);
-            add_voxel(ubo, iv3_new(x, 0, z));
+            //add_voxel(ubo, iv3_new(x, 0, z));
+            //add_hex(ubo, v2_new(x * 0.8666, z + (x % 2) * 0.5), 1.0, v4_new(0.2, 0.2, 0.1, 1.0));
         }
     }
-    add_voxel(ubo, iv3_new(2, 1, 2));
-    add_voxel(ubo, iv3_new(2, 1, 3));
-    add_voxel(ubo, iv3_new(2, 1, 4));
-    add_voxel(ubo, iv3_new(3, 1, 4));
+    ubo->static_hexes[4].height = 1.5;
+    ubo->static_hexes[5].height = 1.5;
+    ubo->static_hexes[6].height = 2.0;
+    //add_voxel(ubo, iv3_new(2, 1, 2));
+    //add_voxel(ubo, iv3_new(2, 1, 3));
+    //add_voxel(ubo, iv3_new(2, 1, 4));
+    //add_voxel(ubo, iv3_new(3, 1, 4));
 
 	glBindBufferBase(GL_UNIFORM_BUFFER, 1, gl->raymarch_ubo);
     glBindBuffer(GL_UNIFORM_BUFFER, gl->raymarch_ubo);

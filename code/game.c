@@ -12,18 +12,55 @@
 #include "game.h"
 #include "gl.c"
 
+#define HEX_GRID_W   64
+#define HEX_GRID_H   64
+#define HEX_GRID_LEN (HEX_GRID_W * HEX_GRID_H)
+#define SQRT_3 1.73205080757
+
 typedef struct {
-    f64      t;
-    v2       cam_position;
+    f32 height_actual;
+    f32 height_offset;
+    f32 height_visual;
+    v4  color;
+} HexTile;
+
+typedef struct {
+    // input
     bool     u, d, l, r;
+    v2       mouse_position;
+
+    // world
+    f64      t;
+    v3       root_position;
+    HexTile  hex_grid[HEX_GRID_LEN];
+
+    // subsystems
     Renderer renderer;
 } Game;
+
+// Rederived each frame
+typedef struct {
+    v3 origin;
+    v3 basis_u;
+    v3 basis_v;
+    v3 basis_w;
+} CamInfo;
+
+#include "raycast.c"
 
 GAME_INIT(game_init) {
     Game* game = buffer_bump_type(game_buffer, Game);
     game->t = 0.0;
 
     render_init(&game->renderer);
+
+    for(i32 x = 0; x < 6; x++) {
+        for(i32 y = 0; y < 6; y++) {
+            HexTile* tile = &game->hex_grid[y * HEX_GRID_W + x];
+            tile->height = 1.0;
+            tile->color  = v4_new(0.2, 0.2, 0.2, 1.0);
+        }
+    }
 }
 
 GAME_UPDATE(game_update) {
@@ -31,6 +68,7 @@ GAME_UPDATE(game_update) {
     Game* game = buffer_bump_type(game_buffer, Game);
     game->t = platform->time_ns / (f64)1000;
 
+    // Control camera and update mouse position
     const float speed = 0.10;
     for(i32 i = 0; i < platform->events_len; i++) {
         WindowEvent* event = &platform->events[i];
@@ -39,25 +77,61 @@ GAME_UPDATE(game_update) {
             if(event->keycode == KEYCODE_A) game->l = true;
             if(event->keycode == KEYCODE_S) game->d = true;
             if(event->keycode == KEYCODE_D) game->r = true;
-        }
-        if(event->type == WINDOW_KEY_UP) {
+        } else if(event->type == WINDOW_KEY_UP) {
             if(event->keycode == KEYCODE_W) game->u = false;
             if(event->keycode == KEYCODE_A) game->l = false;
             if(event->keycode == KEYCODE_S) game->d = false;
             if(event->keycode == KEYCODE_D) game->r = false;
+        } else if(event->type == WINDOW_MOUSE_MOTION) {
+            game->mouse_position = event->mouse_position;
         }
     }
+    v3 pos_delta = v3_new(game->r - game->l, 0.0, game->d - game->u);
+    pos_delta    = v3_scale(pos_delta, speed);
+    game->root_position = v3_add(game->root_position, pos_delta);
 
-    v2 input_dir = v2_new(game->r - game->l, game->d - game->u);
-    game->cam_position = v2_new(
-        game->cam_position.x + input_dir.x * speed, 
-        game->cam_position.y + input_dir.y * speed);
+    // Calculate camera basis vectors and origin
+    CamInfo* cam = buffer_bump_type(game_buffer, CamInfo);
+    v3 up = v3_new(0.0, 1.0, 0.0);
+    cam->origin = v3_add(game->root_position, v3_fill(CAM_DISTANCE));
+    cam->basis_w = v3_normalize(v3_sub(cam->origin, game->root_position));
+    cam->basis_u = v3_cross(up, cam->basis_w);
+
+    // Reset hex height offsets
+    for(i32 i = 0; i < HEX_GRID_LEN; i++) {
+        HexTile* tile = &game->hex_grid[i];
+        tile->height_offset = 0.0;
+    }
+
+    // Raycast from mouse position
+    RayHit hit = raycast_from_screen_postion(game, cam, game->mouse_position, v2_from_iv2(platform->window_size));
+    if(hit.type == HIT_HEX) {
+        HexTile* tile = &game->hex_grid[i];
+        tile->height_offset = 0.2;
+    }
+
+    // Update hex grid visual height
+    for(i32 i = 0; i < HEX_GRID_LEN; i++) {
+        HexTile* tile = &game->hex_grid[i];
+        tile->height_visual = lerp(tile->height_visual, tile->height_actual + tile->height_offset, 5.0);
+    }
 
     // Render
     RenderList list = {};
     list.clear_color = v4_new(0.8, 0.8, 0.9, 1.0);
     list.t = game->t;
-    list.raymarch.cam_position = game->cam_position;
+    list.focal_length = CAM_FOCAL_LENGTH;
+    list.raymarch.cam_origin = cam->origin;
+    list.raymarch.cam_target = game->root_position;
+    for(i32 i = 0; i < HEX_GRID_LEN; i++) {
+        HexTile* tile = &game->hex_grid[i];
+        if(tile->height > 0.0) {
+            f32 q = i % HEX_GRID_W;
+            f32 r = i / HEX_GRID_W;
+            v2 pos = v2_new(3.0 / 2.0 * q, SQRT_3 / 2.0 * q + SQRT_3 * r);
+            render_draw_hex(&list, pos, tile->height, tile->color);
+        }
+    }
     render_update(&game->renderer, &list, platform->window_size);
 }
 

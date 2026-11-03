@@ -2,17 +2,17 @@
 
 precision highp float; 
 
-// TODO(now): soft shadows
-
 in vec2 frag_pos;
 out vec4 frag_color;
 
-const int MAX_BOXES   = 8;
-const int AA_BOUNDS_X = 16;
-const int AA_BOUNDS_Y = 8;
-const int AA_BOUNDS_Z = 16;
-const int VOXEL_COUNT = AA_BOUNDS_X * AA_BOUNDS_Y * AA_BOUNDS_Z;
-const ivec3 GRID_SIZE = ivec3(AA_BOUNDS_X, AA_BOUNDS_Y, AA_BOUNDS_Z);
+const int   MAX_BOXES   = 8;
+const int   AA_BOUNDS_X = 16;
+const int   AA_BOUNDS_Y = 8;
+const int   AA_BOUNDS_Z = 16;
+const int   VOXEL_COUNT = AA_BOUNDS_X * AA_BOUNDS_Y * AA_BOUNDS_Z;
+const ivec3 GRID_SIZE   = ivec3(AA_BOUNDS_X, AA_BOUNDS_Y, AA_BOUNDS_Z);
+
+const int   MAX_HEXES   = 128;
 
 struct Box {
     // x, y, z, size
@@ -22,13 +22,22 @@ struct Box {
     int  group;
 };
 
+struct StaticHex {
+    vec2  pos;
+    float height;
+    vec4  color;
+};
+
 layout(std140) uniform Uniform {
-    vec2  cam_position;
     float t;
-    Box   boxes[MAX_BOXES];
-    int   boxes_len;
-    // 1 bit per box: on or off
-    uvec4 voxels[VOXEL_COUNT / 128];
+    float focal_length;
+    vec3  cam_origin;
+    vec3  cam_target;
+    // posxz, height, color
+    StaticHex static_hexes[MAX_HEXES];
+    int       static_hexes_len;
+    //Box       boxes[MAX_BOXES];
+    //int       boxes_len;
 };
 
 float smin(float a, float b, float k) {
@@ -164,73 +173,6 @@ float sd_frame_grid(vec3 p, float nt, float th) {
 
 // box and more
 
-bool voxel(ivec3 c) {
-    if(any(lessThan(c, ivec3(0))) || any(greaterThanEqual(c, GRID_SIZE))) {
-        return false;
-    }
-    int i = c.x + GRID_SIZE.x * (c.y + GRID_SIZE.y * c.z);
-    uint w = voxels[i >> 7][(i >> 5) & 3];
-    return ((w >> uint(i & 31)) & 1u) != 0u;
-}
-
-float sd_voxels(vec3 p) {
-    const float GAP = 0.001; 
-    const float RADIUS = 0.0;
-
-    vec3 half_size = vec3(GRID_SIZE) * 0.5;
-    float d_bounds = sd_box(p - half_size, half_size, 0.0);
-    if(d_bounds > 0.0) {
-        return d_bounds + GAP;
-    }
-
-    vec3 cell = floor(p);
-    vec3 local = p - cell - 0.5;
-    float d = max(0.5 - max(abs(local.x), max(abs(local.y), abs(local.z))), GAP);
-    if(voxel(ivec3(cell))) {
-        d = min(d, sd_box(local, vec3(0.5 - GAP), RADIUS));
-    }
-    return d;
-}
-
-float sd_hex_prism(vec3 p, vec2 h) {
-    const vec3 k = vec3(-0.8660254, 0.5, 0.57735);
-    p = abs(p);
-    p.xy -= 2.0*min(dot(k.xy, p.xy), 0.0)*k.xy;
-    vec2 d = vec2(
-         length(p.xy-vec2(clamp(p.x,-k.z*h.x,k.z*h.x), h.x))*sign(p.y-h.x),
-         p.z-h.y );
-    return min(max(d.x,d.y),0.0) + length(max(d,0.0));
-}
-
-float sd_boxes(vec3 p) {
-    vec3 half_size = vec3(GRID_SIZE) * 0.5;
-    float d_bounds = sd_box(p - half_size, half_size, 0.0);
-    //float d_bounds = sd_hex_prism(p - half_size, vec2(1.5));
-    if(d_bounds > 0.5) {
-        return d_bounds;
-    }
-
-    vec3 corner = round(p);
-    vec3 r = p - corner;
-    float bound = 1.0 - max(abs(r.x), max(abs(r.y), abs(r.z)));
-    float d_solid = bound;
-    float d_empty = bound;
-
-    //float d = 1.0 - max(abs(r.x), max(abs(r.y), abs(r.z)));
-
-    for(int i = 0; i < 8; i++) {
-        vec3 cell = corner + vec3(i & 1, (i >> 1) & 1, (i >> 2) & 1) - 1.0;
-        float d = sd_box(p - cell - 0.5, vec3(0.5), 0.0);
-        if(voxel(ivec3(cell))) {
-            d_solid = min(d_solid, d);
-            //d = min(d, sd_box(p - cell - 0.5, vec3(0.5), 0.0));
-        } else {
-            d_empty = min(d_empty, d);
-        }
-    }
-    return d_solid > 0.0 ? d_solid : -d_empty;
-}
-
 float sd_sphere(vec3 p, float r) {
     return length(p) - r;
 }
@@ -254,9 +196,45 @@ float smax(float a, float b, float k) {
     return -smin(-a, -b, k);
 }
 
+float sd_hex_prism(vec3 p, vec2 h) {
+    const vec3 k = vec3(-0.8660254, 0.5, 0.57735);
+    p = abs(p);
+    p.xy -= 2.0*min(dot(k.xy, p.xy), 0.0)*k.xy;
+    vec2 d = vec2(
+         length(p.xy-vec2(clamp(p.x,-k.z*h.x,k.z*h.x), h.x))*sign(p.y-h.x),
+         p.z-h.y );
+    return min(max(d.x,d.y),0.0) + length(max(d,0.0));
+}
+
+float sd_hex_2d(in vec2 p, in float r)
+{
+    const vec3 k = vec3(-0.866025404,0.5,0.577350269);
+    p = abs(p);
+    p -= 2.0*min(dot(k.xy,p),0.0)*k.xy;
+    p -= vec2(clamp(p.x, -k.z*r, k.z*r), r);
+    return length(p)*sign(p.y);
+}
+
+// THIS IS THE ONE WE ARE USING FOR GRID
+float sd_hex_tube_grid(vec3 p, float th, float noise_normal) {
+    p += vec3(0.5);
+    vec2 spacing = vec2(1.0);
+    vec2 local_p = p.xz - spacing * round(p.xz / spacing);
+    float size = 0.5;
+
+    float thickness = max(0.0, th - noise_normal * th * 1.5);
+    float r = noise_normal * 0.1;
+    return abs(sd_hex_2d(local_p, size - r) - r) - thickness;
+}
+
+vec4 map_hexes(vec3 p) {
+    vec4 res = vec4(0.0, 0.0, 0.0, 100000.0);
+    return res;
+}
+
 vec4 map(in vec3 pos) {
     vec4 res = vec4(1.0, 1.0, 1.0, 1000000.0);
-    vec4 voxels = vec4(0.2, 0.2, 0.2, sd_boxes(pos - vec3(0.0, -4.0, 0.0)));
+
     //for(int i = 0; i < boxes_len; i++) {
     //    Box box      = boxes[i];
     //    vec3 box_pos = box.pos_size.xyz;
@@ -267,16 +245,32 @@ vec4 map(in vec3 pos) {
     //        vec4(0.9, 0.9, 0.9, sd_box(pos-box_pos, vec3(size), radius))
     //    );
     //}
-
-    res = smin_map(voxels, res, 0.1);
-
+    
     vec3 dp = pos;
     dp.y = t * 0.33;
-    float noise_normal = noise(dp * 1.4) * 0.5 + 0.5;
-    
-    res.w = smax(res.w, -sd_tube_grid(pos, 0.100, noise_normal), noise_normal * 0.10);
+    float noise_normal = noise(dp * 0.7) * 0.5 + 0.5;
+    dp.y += 1000.0;
+    float noise_normal_2 = noise(dp * 0.7) * 0.5 + 0.5;
 
-    vec4 plane = vec4(0.2, 0.2, 0.2, sd_plane(pos-vec3(0.0, 0.25, 0.0)));
+    //vec4 hexes = map_hexes(pos - vec3(0.0, -4.0, 0.0));
+    for(int i = 0; i < static_hexes_len; i++) {
+        StaticHex hex = static_hexes[i];
+        float prism = sd_hex_prism(
+            vec3(pos.x - hex.pos.x, pos.z - hex.pos.y, pos.y), 
+            vec2(0.96 - noise_normal_2 * 0.30, hex.height)
+        );
+        prism -= (noise_normal - 0.20) * 0.30;
+        res = min_map(res, vec4(hex.color.rgb, prism));
+    }
+    //res = smin_map(hexes, res, 0.1);
+
+    // TODO: I was trying to do procedurality here,
+    // forgetting that this sdf is relative to ray pos, so
+    // isn't returning the y value of the plane. In order
+    // to map based on plane y, we would need to map inside
+    // sd_plane and pass the pos offset to preserve both.
+    float splane = sd_plane(pos - vec3(0.0, 0.25, 0.0));
+    vec4 plane = vec4(0.2, 0.2, 0.2, splane);
     res = smin_map(plane, res, 0.15);
     //res = min_map(plane, res);
     //res.w = min(res.w, sd_frame_grid(pos, t, 0.025));
@@ -299,7 +293,7 @@ float calc_ao(vec3 pos, vec3 nor) {
 }
 
 vec3 calc_normal(in vec3 p) {
-    const float h = 0.00005;
+    const float h = 0.0005;
     vec3 n = vec3(0.0);
     for(int i=0; i<4; i++) {
         vec3 e = 0.5773*(2.0*vec3((((i+3)>>1)&1),((i>>1)&1),(i&1))-1.0);
@@ -309,13 +303,14 @@ vec3 calc_normal(in vec3 p) {
 }
 
 vec3 march(in vec3 ro, in vec3 rd) {
-    const int MAX_ITERATIONS = 100;
-    const float MIN_DISTANCE = 0.0002;
+    const int MAX_ITERATIONS = 48;
+    const float MIN_DISTANCE = 0.001;
     const float MAX_DISTANCE = 1000.0;
 
-    float distance_marched = 10.0;
+    float distance_marched = 20.0;
     vec4 res = vec4(0.0);
     bool hit = false;
+    float iters = 1.0;
     for(int i = 0; i < MAX_ITERATIONS; i++) {
         vec3 pos = ro + distance_marched * rd;
         res = map(pos);
@@ -326,14 +321,18 @@ vec3 march(in vec3 ro, in vec3 rd) {
         if(distance_marched > MAX_DISTANCE) {
             return vec3(0.8);
         }
-        distance_marched += res.w * 0.9;
+        distance_marched += res.w * 0.95;
+        iters += 1.0;
     }
+    // DEBUG RETURN ITERATION COUNT
+    //return vec3(iters / 48.0, 0.0, 1.0 - iters / 48.0);
+
     if(!hit) return vec3(0.8);
 
     // lighting
     const vec3 light_pos = vec3(25.0, 100.0, 10.0);
     const vec3 light_color = vec3(3.0, 3.0, 3.0);
-    const vec3 ambient = vec3(0.05, 0.05, 0.05);
+    const vec3 ambient = vec3(0.00, 0.00, 0.00);
     const float spec_strength = 0.05;
 
     vec3 pos = ro + rd * distance_marched;
@@ -347,13 +346,14 @@ vec3 march(in vec3 ro, in vec3 rd) {
     vec3 specular = spec_strength * spec * light_color;
 
     vec3 light = ambient + diffuse + specular;
-    light *= mix(0.20, 1.0, calc_ao(pos, normal));
+    //light *= mix(0.50, 1.0, calc_ao(pos, normal));
 
     //return normal * 0.5 + 0.5;
 
     return light;
 }
 
+// TODO: This should really be done on CPU.
 // Taken from https://www.shadertoy.com/view/Xds3zN
 mat3 set_camera( in vec3 ro, in vec3 rt, float cr ) {
 	vec3 cw = normalize(rt-ro);
@@ -364,21 +364,15 @@ mat3 set_camera( in vec3 ro, in vec3 rt, float cr ) {
 }
 
 void main() {
-    const vec2 screen_size   = vec2(360.0, 360.0);
-    const float cam_distance = 10.0;
+    const vec2 screen_size   = vec2(240.0, 240.0);
 
     // cam
-    vec3 ro = vec3(cam_distance, cam_distance, cam_distance);
-    ro.x += cam_position.x;
-    ro.z += cam_position.y;
-    vec3 rt = vec3(ro.x - cam_distance, 0.0, ro.z - cam_distance);
-    mat3 cm = set_camera(ro, rt, 0.0);
+    mat3 cm = set_camera(cam_origin, cam_target, 0.0);
     // if doing AA, we do a for loop here and add offsets to uv
     vec2 uv = (gl_FragCoord.xy * 2.0 - screen_size.xy) / screen_size.y;
-    const float fl = 5.0; // focal length
-    vec3 rd = cm * normalize(vec3(uv, fl));
+    vec3 rd = cm * normalize(vec3(uv, focal_length));
 
-    vec3 shaded_color = march(ro, rd);
+    vec3 shaded_color = march(cam_origin, rd);
     shaded_color = pow(shaded_color, vec3(0.4545)); // gamma
     //float dist_from_center = distance(gl_FragCoord.x, 180.0);
     //float tcurve = clamp(pow(dist_from_center * 0.006, 3.0), 0.0, 1.0);

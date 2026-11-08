@@ -38,6 +38,7 @@ layout(std140) uniform Uniform {
     int       static_hexes_len;
     //Box       boxes[MAX_BOXES];
     //int       boxes_len;
+    vec4  sphere;
 };
 
 float smin(float a, float b, float k) {
@@ -272,6 +273,7 @@ vec4 map(in vec3 pos) {
     float splane = sd_plane(pos - vec3(0.0, 0.25, 0.0));
     vec4 plane = vec4(0.2, 0.2, 0.2, splane);
     res = smin_map(plane, res, 0.15);
+    res.w = smin(res.w, sd_sphere(sphere.xyz - pos, 1.0), 0.1);
     //res = min_map(plane, res);
     //res.w = min(res.w, sd_frame_grid(pos, t, 0.025));
     //res = smin_map(res, vec4(0.2, 0.0, 0.0, sd_sphere(pos-vec3(4.0, 0.0, 4.0), 4.0)), 0.1);

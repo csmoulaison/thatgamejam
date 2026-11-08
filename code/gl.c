@@ -37,6 +37,8 @@ typedef struct {
     StaticHex static_hexes[MAX_HEXES];
     i32       static_hexes_len;
     u32       _padd[3];
+    v3        sphere;
+    u32       _pade;
 
     //RaymarchBox boxes[MAX_BOXES];
     //i32         boxes_len;

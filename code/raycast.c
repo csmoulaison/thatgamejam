@@ -7,43 +7,53 @@ typedef struct {
 // Also, still some glsl only stuff in here atm.
 //
 // tN should be replaced with hit
-RayIntersect ray_intersect_hex_prism(v3 ray_origin, v3 ray_dir, f32 ra, f32 he) {
-#if 0
-    f32 ks3 = 0.866025;
-    v3 norm1 = v3_new( 1.0, 0.0, 0.0);
-    v3 norm2 = v3_new( 0.5, 0.0, ks3);
-    v3 norm3 = v3_new(-0.5, 0.0, ks3);
-    v3 norm4 = v3_new( 0.0, 1.0, 0.0);
+RayIntersect ray_intersect_hex_prism(v3 ray_origin, v3 ray_dir, v3 pos, f32 apothem, f32 height) {
+    ray_origin = v3_sub(ray_origin, pos);
+    f32 ks3 = 0.866025; // cos(30 degrees)
 
-    // slabs intersections
-    v3 t1 = v3_new((v2_new(ra, -ra) - v3_dot(ro, norm1)) / v3_dot(rd, norm1), 1.0);
-    v3 t2 = v3_new((v2_new(ra, -ra) - v3_dot(ro, norm2)) / v3_dot(rd, norm2), 1.0);
-    v3 t3 = v3_new((v2_new(ra, -ra) - v3_dot(ro, norm3)) / v3_dot(rd, norm3), 1.0);
-    v3 t4 = v3_new((v2_new(he, -he) - v3_dot(ro, norm4)) / v3_dot(rd, norm4), 1.0);
+    // project ray origin and direction onto each normal
+    v3 n1 = v3_new( 0.0, 0.0, 1.0); // sides
+    v3 n2 = v3_new( ks3, 0.0, 0.5); // ...
+    v3 n3 = v3_new(-ks3, 0.0, 0.5);
+    v3 n4 = v3_new( 0.0, 1.0, 0.0); // cap
+
+    f32 o1 = v3_dot(ray_origin, n1);
+    f32 o2 = v3_dot(ray_origin, n2);
+    f32 o3 = v3_dot(ray_origin, n3);
+    f32 o4 = v3_dot(ray_origin, n4);
+
+    f32 d1 = v3_dot(ray_dir, n1);
+    f32 d2 = v3_dot(ray_dir, n2);
+    f32 d3 = v3_dot(ray_dir, n3);
+    f32 d4 = v3_dot(ray_dir, n4);
+
+    // slab intersection: x = t at +extent plane, y = t at -extent plane
+    v2 s1 = v2_new((apothem - o1) / d1, (-apothem - o1) / d1);
+    v2 s2 = v2_new((apothem - o2) / d2, (-apothem - o2) / d2);
+    v2 s3 = v2_new((apothem - o3) / d3, (-apothem - o3) / d3);
+    v2 s4 = v2_new((height - o4) / d4, (-height - o4) / d4);
+
+    // sign of normals
+    f32 ns1 = 1.0;
+    f32 ns2 = 1.0;
+    f32 ns3 = 1.0;
+    f32 ns4 = 1.0;
+
+    // select correct intersection, make x near and y far and flip normal as needed
+    if(s1.y < s1.x) { s1 = v2_new(s1.y, s1.x); ns1 = -1.0; }
+    if(s2.y < s2.x) { s2 = v2_new(s2.y, s2.x); ns2 = -1.0; }
+    if(s3.y < s3.x) { s3 = v2_new(s3.y, s3.x); ns3 = -1.0; }
+    if(s4.y < s4.x) { s4 = v2_new(s4.y, s4.x); ns4 = -1.0; }
     
-    // inetsection selection
-    if(t1.y < t1.x) t1 = vec3(t1.yx, -1.0);
-    if(t2.y < t2.x) t2 = vec3(t2.yx, -1.0);
-    if(t3.y < t3.x) t3 = vec3(t3.yx, -1.0);
-    if(t4.y < t4.x) t4 = vec3(t4.yx, -1.0);
-
     // tN is really hit, and tN.x is hit.t, while tN.normal is hit.normal
-    RayIntersect hit = {};
-    hit.t = t1.x;
-    v4 tN              = v4_new(t1.x, t1.z * n1);
-    if(t2.x > tN.x) tN = v4_new(t2.x, t2.z * n2);
-    if(t3.x > tN.x) tN = v4_new(t3.x, t3.z * n3);
-    if(t4.x > tN.x) tN = v4_new(t4.x, t4.z * n4);
-    
-    f32 tF = min(min(t1.y, t2.y), min(t3.y, t4.y));
-    
-    // no intersection
-    if(tN.x > tF || tF < 0.0) {
-        return vec4(-1.0);
+    RayIntersect hit =                   { s1.x, v3_scale(n1, ns1) };
+    if(s2.x > hit.t) hit = (RayIntersect){ s2.x, v3_scale(n2, ns2) };
+    if(s3.x > hit.t) hit = (RayIntersect){ s3.x, v3_scale(n3, ns3) };
+    if(s4.x > hit.t) hit = (RayIntersect){ s4.x, v3_scale(n4, ns4) };
+
+    f32 t_exit = min(min(s1.y, s2.y), min(s3.y, s4.y));
+    if(hit.t > t_exit || t_exit < 0.0) {
+        return (RayIntersect){ .t = -1.0 };
     }
-
-    return tN;
-#endif
-
-    return (RayIntersect){};
+    return hit;
 }

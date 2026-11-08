@@ -1,3 +1,11 @@
+#!/bin/bash
+
+mkdir -p bin
+if [ ! -f "emsdk/upstream/emscripten/emcc" ]; then
+	emsdk/emsdk install latest
+	emsdk/emsdk activate latest
+fi
+
 xxd -i code/shaders/sdf.vert code/generated/sdf_vert_shader.c
 xxd -i code/shaders/sdf.frag code/generated/sdf_frag_shader.c
 xxd -i code/shaders/screen.vert code/generated/screen_vert_shader.c

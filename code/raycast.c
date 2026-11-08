@@ -1,7 +1,7 @@
 #define CAM_DISTANCE     15.0
 #define CAM_FOCAL_LENGTH 6.0
 
-typedef struct {
+typedef enum {
     HIT_NONE,
     HIT_HEX,
     HIT_TYPE_COUNT,
@@ -34,8 +34,11 @@ RayHit raycast_from_screen_position(Game* game, CamInfo* cam, v2 screen_pixel_po
     v3 ray_direction = v3_scale(cam->basis_w, CAM_FOCAL_LENGTH);
     ray_direction    = v3_add(ray_direction, v3_scale(cam->basis_u, viewport_uv.x));
     ray_direction    = v3_add(ray_direction, v3_scale(cam->basis_v, -viewport_uv.y));
+
+    return (RayHit){};
 }
 
+#if 0
 // TODO(now): this has vec4 return, needs to be RayIntersection
 // Also, still some glsl only stuff in here atm.
 RayIntersection intersect_hex_prism(in vec3  ro, in vec3  rd, in f32 ra, in f32 he) {
@@ -71,3 +74,4 @@ RayIntersection intersect_hex_prism(in vec3  ro, in vec3  rd, in f32 ra, in f32 
 
     return tN;
 }
+#endif

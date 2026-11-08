@@ -57,7 +57,9 @@ GAME_INIT(game_init) {
     for(i32 x = 0; x < 6; x++) {
         for(i32 y = 0; y < 6; y++) {
             HexTile* tile = &game->hex_grid[y * HEX_GRID_W + x];
-            tile->height = 1.0;
+            tile->height_actual = 1.0;
+            tile->height_offset = 1.0;
+            tile->height_visual = 1.0;
             tile->color  = v4_new(0.2, 0.2, 0.2, 1.0);
         }
     }
@@ -104,9 +106,9 @@ GAME_UPDATE(game_update) {
     }
 
     // Raycast from mouse position
-    RayHit hit = raycast_from_screen_postion(game, cam, game->mouse_position, v2_from_iv2(platform->window_size));
+    RayHit hit = raycast_from_screen_position(game, cam, game->mouse_position, v2_from_iv2(platform->window_size));
     if(hit.type == HIT_HEX) {
-        HexTile* tile = &game->hex_grid[i];
+        HexTile* tile = &game->hex_grid[hit.hex.id];
         tile->height_offset = 0.2;
     }
 
@@ -120,16 +122,16 @@ GAME_UPDATE(game_update) {
     RenderList list = {};
     list.clear_color = v4_new(0.8, 0.8, 0.9, 1.0);
     list.t = game->t;
-    list.focal_length = CAM_FOCAL_LENGTH;
+    list.raymarch.focal_length = CAM_FOCAL_LENGTH;
     list.raymarch.cam_origin = cam->origin;
     list.raymarch.cam_target = game->root_position;
     for(i32 i = 0; i < HEX_GRID_LEN; i++) {
         HexTile* tile = &game->hex_grid[i];
-        if(tile->height > 0.0) {
+        if(tile->height_visual > 0.0) {
             f32 q = i % HEX_GRID_W;
             f32 r = i / HEX_GRID_W;
             v2 pos = v2_new(3.0 / 2.0 * q, SQRT_3 / 2.0 * q + SQRT_3 * r);
-            render_draw_hex(&list, pos, tile->height, tile->color);
+            render_draw_hex(&list, pos, tile->height_visual, tile->color);
         }
     }
     render_update(&game->renderer, &list, platform->window_size);

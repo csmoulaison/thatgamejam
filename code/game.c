@@ -12,10 +12,15 @@
 #include "game.h"
 #include "gl.c"
 
-#define HEX_GRID_W   64
-#define HEX_GRID_H   64
-#define HEX_GRID_LEN (HEX_GRID_W * HEX_GRID_H)
-#define SQRT_3 1.73205080757
+#define HEX_GRID_W       64
+#define HEX_GRID_H       64
+#define HEX_GRID_LEN     (HEX_GRID_W * HEX_GRID_H)
+
+#define CAM_DISTANCE     15.0
+#define CAM_FOCAL_LENGTH 6.0
+
+#define DT               0.01
+#define SQRT_3           1.73205080757
 
 typedef struct {
     f32 height_actual;
@@ -71,7 +76,7 @@ GAME_UPDATE(game_update) {
     game->t = platform->time_ns / (f64)1000;
 
     // Control camera and update mouse position
-    const float speed = 0.10;
+    const float speed = 15.0;
     for(i32 i = 0; i < platform->events_len; i++) {
         WindowEvent* event = &platform->events[i];
         if(event->type == WINDOW_KEY_DOWN) {
@@ -89,7 +94,7 @@ GAME_UPDATE(game_update) {
         }
     }
     v3 pos_delta = v3_new(game->r - game->l, 0.0, game->d - game->u);
-    pos_delta    = v3_scale(pos_delta, speed);
+    pos_delta    = v3_scale(pos_delta, speed * DT);
     game->root_position = v3_add(game->root_position, pos_delta);
 
     // Calculate camera basis vectors and origin
@@ -105,17 +110,27 @@ GAME_UPDATE(game_update) {
         tile->height_offset = 0.0;
     }
 
-    // Raycast from mouse position
-    RayHit hit = raycast_from_screen_position(game, cam, game->mouse_position, v2_from_iv2(platform->window_size));
-    if(hit.type == HIT_HEX) {
-        HexTile* tile = &game->hex_grid[hit.hex.id];
-        tile->height_offset = 0.2;
+    // Raycast/world intersection from mouse position
+    v2 screen_size = v2_from_iv2(platform->window_size);
+    v2 viewport_uv = v2_scale(v2_sub(v2_scale(game->mouse_position, 2.0), screen_size), 1.0 / screen_size.y);
+    v3 ray_direction = v3_scale(cam->basis_w, CAM_FOCAL_LENGTH);
+    ray_direction    = v3_add(ray_direction, v3_scale(cam->basis_u, viewport_uv.x));
+    ray_direction    = v3_add(ray_direction, v3_scale(cam->basis_v, -viewport_uv.y));
+    ray_direction    = v3_normalize(ray_direction);
+    for(i32 i = 0; i < HEX_GRID_LEN; i++) {
+        // TODO(now): args for this
+        RayIntersect hit = ray_intersect_hex_prism(cam->origin, ray_direction, 0.0, 0.0);
     }
+
+    //if(hit.type == HIT_HEX) {
+        HexTile* tile = &game->hex_grid[0];
+        tile->height_offset = 0.2;
+    //}
 
     // Update hex grid visual height
     for(i32 i = 0; i < HEX_GRID_LEN; i++) {
         HexTile* tile = &game->hex_grid[i];
-        tile->height_visual = lerp(tile->height_visual, tile->height_actual + tile->height_offset, 5.0);
+        tile->height_visual = lerp(tile->height_visual, tile->height_actual + tile->height_offset, 5.0 * DT);
     }
 
     // Render

@@ -37,6 +37,7 @@ typedef struct {
     // world
     f64      t;
     v3       root_position;
+    v3       cam_target;
     HexTile  hex_grid[HEX_GRID_LEN];
 
     // subsystems
@@ -81,8 +82,15 @@ GAME_UPDATE(game_update) {
     Game* game = buffer_bump_type(game_buffer, Game);
     game->t = platform->time_ns / (f64)1000;
 
-    // Control camera and update mouse position
-    const float speed = 15.0;
+    // Calculate camera basis vectors and origin
+    CamInfo* cam = buffer_bump_type(game_buffer, CamInfo);
+    v3 up = v3_new(0.0, 1.0, 0.0);
+    cam->origin = v3_add(game->cam_target, v3_fill(CAM_DISTANCE));
+    cam->basis_w = v3_normalize(v3_sub(game->cam_target, cam->origin));
+    cam->basis_u = v3_normalize(v3_cross(up, cam->basis_w));
+    cam->basis_v = v3_cross(cam->basis_w, cam->basis_u);
+
+    // Process input events
     for(i32 i = 0; i < platform->events_len; i++) {
         WindowEvent* event = &platform->events[i];
         if(event->type == WINDOW_KEY_DOWN) {
@@ -96,20 +104,20 @@ GAME_UPDATE(game_update) {
             if(event->keycode == KEYCODE_S) game->d = false;
             if(event->keycode == KEYCODE_D) game->r = false;
         } else if(event->type == WINDOW_MOUSE_MOTION) {
+            // TODO: should check if mouse is still on screen
             game->mouse_position = event->mouse_position;
         }
     }
-    v3 pos_delta = v3_new(game->r - game->l, 0.0, game->d - game->u);
-    pos_delta    = v3_scale(pos_delta, speed * DT);
-    game->root_position = v3_add(game->root_position, pos_delta);
 
-    // Calculate camera basis vectors and origin
-    CamInfo* cam = buffer_bump_type(game_buffer, CamInfo);
-    v3 up = v3_new(0.0, 1.0, 0.0);
-    cam->origin = v3_add(game->root_position, v3_fill(CAM_DISTANCE));
-    cam->basis_w = v3_normalize(v3_sub(game->root_position, cam->origin));
-    cam->basis_u = v3_normalize(v3_cross(up, cam->basis_w));
-    cam->basis_v = v3_cross(cam->basis_w, cam->basis_u);
+    // Move camera
+    const float speed = 20.0;
+    v3 move_vector = v3_cross(up, cam->basis_u);
+    move_vector    = v3_scale(move_vector, game->d - game->u);
+    move_vector    = v3_add(move_vector, v3_scale(cam->basis_u, game->l - game->r));
+    move_vector    = v3_normalize(move_vector);
+    move_vector    = v3_scale(move_vector, speed * DT);
+    game->root_position = v3_add(game->root_position, move_vector);
+    game->cam_target = v3_lerp(game->cam_target, game->root_position, 15.0 * DT);
 
     // Reset hex height offsets
     for(i32 i = 0; i < HEX_GRID_LEN; i++) {
@@ -159,7 +167,7 @@ GAME_UPDATE(game_update) {
     list.t = game->t;
     list.raymarch.focal_length = CAM_FOCAL_LENGTH;
     list.raymarch.cam_origin = cam->origin;
-    list.raymarch.cam_target = game->root_position;
+    list.raymarch.cam_target = game->cam_target;
     for(i32 i = 0; i < HEX_GRID_LEN; i++) {
         HexTile* tile = &game->hex_grid[i];
         if(tile->height_visual > 0.0) {
